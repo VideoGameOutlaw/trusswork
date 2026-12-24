@@ -1,5 +1,5 @@
 # Binaries
-trusswork
+/trusswork
 *.exe
 *.dll
 *.so
