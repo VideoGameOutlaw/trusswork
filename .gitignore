@@ -1,0 +1,21 @@
+# Binaries
+trusswork
+*.exe
+*.dll
+*.so
+*.dylib
+bin/
+
+# Test & coverage output
+*.test
+*.out
+coverage.html
+
+# Generated local output artifacts
+out/
+tmp/
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/

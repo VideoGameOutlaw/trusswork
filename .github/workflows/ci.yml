@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test & Vet
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: go test -race -v ./...
+
+      - name: Build CLI
+        run: go build -o bin/trusswork ./cmd/trusswork
+
+      - name: CLI smoke test
+        run: |
+          ./bin/trusswork solve --preset cantilever
+          ./bin/trusswork buckle --preset euler-column --elements 8
+          ./bin/trusswork continuum --preset cantilever --nx 12 --ny 4
+          ./bin/trusswork topopt --preset mbb --nx 24 --ny 8 --iters 10

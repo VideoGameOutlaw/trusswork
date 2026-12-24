@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>trusswork — Interactive Structural FEA &amp; SIMP Topology Viewer</title>
+<style>
+  :root {
+    --bg: #070d19;
+    --panel: #0f172a;
+    --panel-2: #111c33;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --warn: #fbbf24;
+    --danger: #f43f5e;
+    --ok: #34d399;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand h1 { font-size: 18px; letter-spacing: 0.4px; color: #f8fafc; font-family: ui-monospace, monospace; }
+  .brand span { font-size: 12.5px; color: var(--muted); }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab {
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 7px 14px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tab:hover { color: #f8fafc; border-color: #334155; }
+  .tab.active { background: #0c4a6e; color: #e0f2fe; border-color: var(--accent); }
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 290px 1fr;
+    gap: 18px;
+    padding: 18px 24px 24px;
+    max-width: 1440px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+  }
+  aside {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    height: fit-content;
+  }
+  .ctrl-group { display: flex; flex-direction: column; gap: 6px; }
+  .ctrl-group label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  select, button.action-btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.action-btn:hover { border-color: var(--accent); color: #fff; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
+  .metrics {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    display: grid;
+    gap: 8px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+  }
+  .metric-row { display: flex; justify-content: space-between; gap: 8px; }
+  .metric-row .k { color: var(--muted); }
+  .metric-row .v { color: #f8fafc; text-align: right; }
+  .viewport-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .vp-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    color: var(--muted);
+    padding: 0 4px;
+  }
+  #stage {
+    width: 100%;
+    height: 520px;
+    background: #0b1120;
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+    display: block;
+  }
+  #inspector {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 14px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    color: #cbd5e1;
+    min-height: 38px;
+    display: flex;
+    align-items: center;
+  }
+  #chartWrap { display: none; }
+  #chart {
+    width: 100%;
+    height: 150px;
+    background: #0b1120;
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>trusswork</h1>
+    <span>Pure-Go Structural FEA &amp; SIMP Topology Optimization</span>
+  </div>
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-tab="frame">Truss &amp; Frame</button>
+    <button class="tab" data-tab="buckling">Buckling Eigenmodes</button>
+    <button class="tab" data-tab="continuum">Q4 Continuum</button>
+    <button class="tab" data-tab="topopt">SIMP TopOpt</button>
+  </div>
+</header>
+
+<main>
+  <aside id="controls"></aside>
+  <section class="viewport-card">
+    <div class="vp-header">
+      <strong id="vpTitle" style="color:#f8fafc"></strong>
+      <span id="vpSubtitle"></span>
+    </div>
+    <svg id="stage" viewBox="0 0 920 520"></svg>
+    <div id="chartWrap"><svg id="chart" viewBox="0 0 920 150"></svg></div>
+    <div id="inspector">Hover over elements to inspect recovered internal forces, stresses, or densities.</div>
+  </section>
+</main>
+
+<script>
+const DATA = __TRUSSWORK_DATA__;
+
+const state = {
+  tab: 'frame',
+  frameIdx: 0,
+  frameScale: 1.0,
+  showBMD: true,
+  showSFD: false,
+  buckIdx: 0,
+  buckMode: 0,
+  buckAnimate: false,
+  buckPhase: 1.0,
+  contIdx: 0,
+  contScale: 1.0,
+  contMesh: true,
+  contMap: 'viridis',
+  topIdx: 0,
+  topSnap: -1,
+  topPlaying: false,
+};
+
+let animHandle = null;
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function fmt(x, digits=4) {
+  if (x === 0) return '0';
+  const ax = Math.abs(x);
+  if (ax >= 1e5 || ax < 1e-3) return x.toExponential(digits - 1);
+  return Number(x.toPrecision(digits)).toString();
+}
+
+function axialColor(t) {
+  t = Math.max(-1, Math.min(1, t));
+  if (t >= 0) {
+    const r = Math.round(148 + t*(34-148)), g = Math.round(163 + t*(211-163)), b = Math.round(184 + t*(238-184));
+    return `rgb(${r},${g},${b})`;
+  }
+  const u = -t;
+  const r = Math.round(148 + u*(244-148)), g = Math.round(163 + u*(63-163)), b = Math.round(184 + u*(94-184));
+  return `rgb(${r},${g},${b})`;
+}
+
+const COLORMAPS = {
+  viridis: [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]],
+  inferno: [[0,0,4],[87,16,110],[188,55,84],[249,142,9],[252,255,164]],
+  turbo:   [[48,18,59],[40,188,235],[164,252,60],[251,126,33],[122,4,3]],
+};
+
+function mapColor(t, name='viridis') {
+  t = Math.max(0, Math.min(1, t));
+  const stops = COLORMAPS[name] || COLORMAPS.viridis;
+  const pos = t * (stops.length - 1);
+  const idx = Math.min(stops.length - 2, Math.floor(pos));
+  const f = pos - idx;
+  const r = Math.round(stops[idx][0] + f*(stops[idx+1][0] - stops[idx][0]));
+  const g = Math.round(stops[idx][1] + f*(stops[idx+1][1] - stops[idx][1]));
+  const b = Math.round(stops[idx][2] + f*(stops[idx+1][2] - stops[idx][2]));
+  return `rgb(${r},${g},${b})`;
+}
+
+function topColor(rho) {
+  rho = Math.max(0, Math.min(1, rho));
+  if (rho < 0.5) {
+    const u = rho * 2;
+    return `rgb(${Math.round(17+u*39)},${Math.round(24+u*165)},${Math.round(39+u*209)})`;
+  }
+  const u = (rho - 0.5) * 2;
+  return `rgb(${Math.round(56+u*185)},${Math.round(189+u*56)},${Math.round(248+u*1)})`;
+}
+
+function stopAnim() {
+  if (animHandle) { cancelAnimationFrame(animHandle); animHandle = null; }
+  state.buckAnimate = false;
+  state.topPlaying = false;
+}
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    stopAnim();
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.tab = btn.dataset.tab;
+    renderControls();
+    renderStage();
+  });
+});
+
+function renderControls() {
+  const aside = document.getElementById('controls');
+  document.getElementById('chartWrap').style.display = state.tab === 'topopt' ? 'block' : 'none';
+  if (state.tab === 'frame') {
+    const ds = DATA.frames[state.frameIdx];
+    aside.innerHTML = `
+      <div class="ctrl-group">
+        <label>Structural Model</label>
+        <select id="selFrame">${DATA.frames.map((f,i)=>`<option value="${i}" ${i===state.frameIdx?'selected':''}>${esc(f.name)}</option>`).join('')}</select>
+      </div>
+      <div class="ctrl-group">
+        <label><span>Deformation Scale</span><span id="lblScale">${state.frameScale.toFixed(2)}x</span></label>
+        <input id="rngScale" type="range" min="0" max="2.5" step="0.05" value="${state.frameScale}">
+      </div>
+      <label class="check-row"><input id="chkBMD" type="checkbox" ${state.showBMD?'checked':''}> Bending Moment Diagram (BMD)</label>
+      <label class="check-row"><input id="chkSFD" type="checkbox" ${state.showSFD?'checked':''}> Shear Force Diagram (SFD)</label>
+      <div class="metrics">
+        <div class="metric-row"><span class="k">Formulation</span><span class="v">${esc(ds.kind)}</span></div>
+        <div class="metric-row"><span class="k">Nodes / Elems</span><span class="v">${ds.nodes.length} / ${ds.elements.length}</span></div>
+        <div class="metric-row"><span class="k">Max |u|</span><span class="v">${fmt(ds.maxDisp)} m</span></div>
+        <div class="metric-row"><span class="k">Strain Energy</span><span class="v">${fmt(ds.strainEnergy)} J</span></div>
+      </div>
+      <div style="font-size:11.5px;color:var(--muted);line-height:1.5">
+        <span style="color:#22d3ee">■</span> Tension &nbsp;
+        <span style="color:#f43f5e">■</span> Compression &nbsp;
+        <span style="color:#fbbf24">■</span> Moment &nbsp;
+        <span style="color:#c084fc">■</span> Shear
+      </div>`;
+    document.getElementById('selFrame').onchange = e => { state.frameIdx = +e.target.value; renderControls(); renderStage(); };
+    document.getElementById('rngScale').oninput = e => { state.frameScale = +e.target.value; document.getElementById('lblScale').textContent = state.frameScale.toFixed(2)+'x'; renderStage(); };
+    document.getElementById('chkBMD').onchange = e => { state.showBMD = e.target.checked; renderStage(); };
+    document.getElementById('chkSFD').onchange = e => { state.showSFD = e.target.checked; renderStage(); };
+  } else if (state.tab === 'buckling') {
+    const ds = DATA.buckling[state.buckIdx];
+    const mode = ds.modes[state.buckMode] || ds.modes[0];
+    const exactLine = ds.exactFirst > 0 && state.buckMode === 0
+      ? `<div class="metric-row"><span class="k">Analytical P_cr</span><span class="v">${fmt(ds.exactFirst,5)}</span></div>
+         <div class="metric-row"><span class="k">Rel. Error</span><span class="v" style="color:var(--ok)">${(Math.abs(mode.factor-ds.exactFirst)/ds.exactFirst*100).toFixed(4)}%</span></div>` : '';
+    aside.innerHTML = `
+      <div class="ctrl-group">
+        <label>Buckling Model</label>
+        <select id="selBuck">${DATA.buckling.map((b,i)=>`<option value="${i}" ${i===state.buckIdx?'selected':''}>${esc(b.name)}</option>`).join('')}</select>
+      </div>
+      <div class="ctrl-group">
+        <label>Eigenmode</label>
+        <select id="selMode">${ds.modes.map((m,i)=>`<option value="${i}" ${i===state.buckMode?'selected':''}>Mode ${i+1} (λ = ${fmt(m.factor,5)})</option>`).join('')}</select>
+      </div>
+      <button class="action-btn" id="btnAnimBuck">${state.buckAnimate ? 'Pause Oscillation' : 'Animate Eigenmode'}</button>
+      <div class="metrics">
+        <div class="metric-row"><span class="k">Critical λ_${state.buckMode+1}</span><span class="v">${fmt(mode.factor,6)}</span></div>
+        ${exactLine}
+        <div class="metric-row"><span class="k">Elements</span><span class="v">${ds.elements.length}</span></div>
+      </div>`;
+    document.getElementById('selBuck').onchange = e => { state.buckIdx = +e.target.value; state.buckMode = 0; renderControls(); renderStage(); };
+    document.getElementById('selMode').onchange = e => { state.buckMode = +e.target.value; renderControls(); renderStage(); };
+    document.getElementById('btnAnimBuck').onclick = () => {
+      state.buckAnimate = !state.buckAnimate;
+      document.getElementById('btnAnimBuck').textContent = state.buckAnimate ? 'Pause Oscillation' : 'Animate Eigenmode';
+      if (state.buckAnimate) {
+        const start = performance.now();
+        const step = now => {
+          if (!state.buckAnimate) return;
+          state.buckPhase = Math.sin((now - start) * 0.003);
+          renderStage();
+          animHandle = requestAnimationFrame(step);
+        };
+        animHandle = requestAnimationFrame(step);
+      } else {
+        state.buckPhase = 1.0;
+        renderStage();
+      }
+    };
+  } else if (state.tab === 'continuum') {
+    const ds = DATA.continuum[state.contIdx];
+    aside.innerHTML = `
+      <div class="ctrl-group">
+        <label>2D Q4 Continuum Model</label>
+        <select id="selCont">${DATA.continuum.map((c,i)=>`<option value="${i}" ${i===state.contIdx?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+      </div>
+      <div class="ctrl-group">
+        <label><span>Deformation Scale</span><span id="lblCScale">${state.contScale.toFixed(2)}x</span></label>
+        <input id="rngCScale" type="range" min="0" max="2.5" step="0.05" value="${state.contScale}">
+      </div>
+      <div class="ctrl-group">
+        <label>Stress Colormap</label>
+        <select id="selMap">
+          <option value="viridis" ${state.contMap==='viridis'?'selected':''}>Viridis</option>
+          <option value="inferno" ${state.contMap==='inferno'?'selected':''}>Inferno</option>
+          <option value="turbo" ${state.contMap==='turbo'?'selected':''}>Turbo</option>
+        </select>
+      </div>
+      <label class="check-row"><input id="chkMesh" type="checkbox" ${state.contMesh?'checked':''}> Show Q4 Mesh Edges</label>
+      <div class="metrics">
+        <div class="metric-row"><span class="k">Formulation</span><span class="v">${esc(ds.formulation)}</span></div>
+        <div class="metric-row"><span class="k">Quads / Nodes</span><span class="v">${ds.quads.length} / ${ds.nodes.length}</span></div>
+        <div class="metric-row"><span class="k">Peak σ_vM</span><span class="v">${fmt(ds.maxVM)} Pa</span></div>
+        <div class="metric-row"><span class="k">Max |u|</span><span class="v">${fmt(ds.maxDisp)} m</span></div>
+        <div class="metric-row"><span class="k">Compliance</span><span class="v">${fmt(ds.compliance)} J</span></div>
+      </div>`;
+    document.getElementById('selCont').onchange = e => { state.contIdx = +e.target.value; renderControls(); renderStage(); };
+    document.getElementById('rngCScale').oninput = e => { state.contScale = +e.target.value; document.getElementById('lblCScale').textContent = state.contScale.toFixed(2)+'x'; renderStage(); };
+    document.getElementById('selMap').onchange = e => { state.contMap = e.target.value; renderStage(); };
+    document.getElementById('chkMesh').onchange = e => { state.contMesh = e.target.checked; renderStage(); };
+  } else {
+    const ds = DATA.topopt[state.topIdx];
+    if (state.topSnap < 0 || state.topSnap >= ds.snapshots.length) state.topSnap = ds.snapshots.length - 1;
+    const snap = ds.snapshots[state.topSnap];
+    aside.innerHTML = `
+      <div class="ctrl-group">
+        <label>SIMP Benchmark Preset</label>
+        <select id="selTop">${DATA.topopt.map((t,i)=>`<option value="${i}" ${i===state.topIdx?'selected':''}>${esc(t.name)}</option>`).join('')}</select>
+      </div>
+      <div class="ctrl-group">
+        <label><span>Iteration Snapshot</span><span id="lblIter">Iter ${snap.iter}</span></label>
+        <input id="rngIter" type="range" min="0" max="${ds.snapshots.length-1}" step="1" value="${state.topSnap}">
+      </div>
+      <button class="action-btn" id="btnPlayTop">${state.topPlaying ? 'Pause Evolution' : 'Play Evolution'}</button>
+      <div class="metrics">
+        <div class="metric-row"><span class="k">Grid</span><span class="v">${ds.nelx} × ${ds.nely}${ds.mirrorLeft?' (×2 sym)':''}</span></div>
+        <div class="metric-row"><span class="k">Volume Target</span><span class="v">${(ds.volFrac*100).toFixed(0)}%</span></div>
+        <div class="metric-row"><span class="k">Compliance</span><span class="v" id="valTopComp">${fmt(snap.compliance,5)}</span></div>
+        <div class="metric-row"><span class="k">Total Iters</span><span class="v">${ds.history.length}</span></div>
+      </div>`;
+    document.getElementById('selTop').onchange = e => { stopAnim(); state.topIdx = +e.target.value; state.topSnap = -1; renderControls(); renderStage(); };
+    document.getElementById('rngIter').oninput = e => {
+      state.topSnap = +e.target.value;
+      const sp = ds.snapshots[state.topSnap];
+      document.getElementById('lblIter').textContent = 'Iter ' + sp.iter;
+      document.getElementById('valTopComp').textContent = fmt(sp.compliance, 5);
+      renderStage();
+    };
+    document.getElementById('btnPlayTop').onclick = () => {
+      state.topPlaying = !state.topPlaying;
+      document.getElementById('btnPlayTop').textContent = state.topPlaying ? 'Pause Evolution' : 'Play Evolution';
+      if (state.topPlaying) {
+        if (state.topSnap >= ds.snapshots.length - 1) state.topSnap = 0;
+        let last = performance.now();
+        const tick = now => {
+          if (!state.topPlaying) return;
+          if (now - last > 180) {
+            last = now;
+            state.topSnap = (state.topSnap + 1) % ds.snapshots.length;
+            const rng = document.getElementById('rngIter');
+            if (rng) rng.value = state.topSnap;
+            const sp = ds.snapshots[state.topSnap];
+            document.getElementById('lblIter').textContent = 'Iter ' + sp.iter;
+            document.getElementById('valTopComp').textContent = fmt(sp.compliance, 5);
+            renderStage();
+          }
+          animHandle = requestAnimationFrame(tick);
+        };
+        animHandle = requestAnimationFrame(tick);
+      }
+    };
+  }
+}
+
+function renderStage() {
+  if (state.tab === 'frame') renderFrame();
+  else if (state.tab === 'buckling') renderBuckling();
+  else if (state.tab === 'continuum') renderContinuum();
+  else renderTopOpt();
+}
+
+function renderFrame() {
+  const ds = DATA.frames[state.frameIdx];
+  document.getElementById('vpTitle').textContent = ds.name;
+  document.getElementById('vpSubtitle').textContent = `${ds.kind} • Skyline Cholesky`;
+  const W = 920, H = 520;
+  let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+  ds.nodes.forEach(([x,y]) => { minX=Math.min(minX,x); maxX=Math.max(maxX,x); minY=Math.min(minY,y); maxY=Math.max(maxY,y); });
+  const span = Math.max(maxX-minX, maxY-minY, 1e-6);
+  const autoScale = ds.maxDisp > 1e-15 ? (0.09 * span / ds.maxDisp) : 1;
+  const dScale = autoScale * state.frameScale;
+  const sc = Math.min((W-160)/Math.max(maxX-minX, span*0.3), (H-150)/Math.max(maxY-minY, span*0.3));
+  const cx = 0.5*(minX+maxX), cy = 0.5*(minY+maxY);
+  const tx = x => W/2 + (x-cx)*sc, ty = y => H/2 - (y-cy)*sc;
+
+  let maxN = 0, maxM = 0, maxV = 0;
+  ds.elements.forEach(e => {
+    maxN = Math.max(maxN, Math.abs(e.axial));
+    e.momentPts.forEach(v => maxM = Math.max(maxM, Math.abs(v)));
+    e.shearPts.forEach(v => maxV = Math.max(maxV, Math.abs(v)));
+  });
+
+  let html = '';
+  ds.elements.forEach(e => {
+    const a = ds.nodes[e.i], b = ds.nodes[e.j];
+    html += `<line x1="${tx(a[0])}" y1="${ty(a[1])}" x2="${tx(b[0])}" y2="${ty(b[1])}" stroke="#475569" stroke-width="1.5" stroke-dasharray="5,4"/>`;
+  });
+
+  const diagAmp = 58;
+  ds.elements.forEach(e => {
+    const a = ds.nodes[e.i], b = ds.nodes[e.j];
+    const dx = b[0]-a[0], dy = b[1]-a[1], L = Math.hypot(dx, dy) || 1;
+    const nx = -dy/L, ny = dx/L;
+    const draw = (pts, maxVal, fill, stroke) => {
+      if (maxVal < 1e-9) return;
+      let poly = `${tx(a[0])},${ty(a[1])} `;
+      pts.forEach((v, k) => {
+        const f = k / (pts.length - 1);
+        const sx = tx(a[0]+f*dx) + nx*(v/maxVal)*diagAmp;
+        const sy = ty(a[1]+f*dy) - ny*(v/maxVal)*diagAmp;
+        poly += `${sx.toFixed(1)},${sy.toFixed(1)} `;
+      });
+      poly += `${tx(b[0])},${ty(b[1])}`;
+      html += `<polygon points="${poly}" fill="${fill}" fill-opacity="0.24" stroke="${stroke}" stroke-width="1.5"/>`;
+    };
+    if (state.showBMD) draw(e.momentPts, maxM, '#f59e0b', '#fbbf24');
+    if (state.showSFD) draw(e.shearPts, maxV, '#a855f7', '#c084fc');
+  });
+
+  ds.elements.forEach((e, idx) => {
+    const a = ds.nodes[e.i], b = ds.nodes[e.j];
+    const da = ds.disps[e.i], db = ds.disps[e.j];
+    const col = maxN > 1e-9 ? axialColor(e.axial / maxN) : '#38bdf8';
+    html += `<line data-eidx="${idx}" x1="${tx(a[0]+dScale*da[0])}" y1="${ty(a[1]+dScale*da[1])}" x2="${tx(b[0]+dScale*db[0])}" y2="${ty(b[1]+dScale*db[1])}" stroke="${col}" stroke-width="4" stroke-linecap="round" style="cursor:pointer"/>`;
+  });
+
+  ds.supports.forEach(s => {
+    const p = ds.nodes[s.node], sx = tx(p[0]), sy = ty(p[1]);
+    if (s.ux && s.uy && s.rz) html += `<rect x="${sx-11}" y="${sy-11}" width="11" height="22" fill="#334155" stroke="#94a3b8" stroke-width="1.4"/>`;
+    else if (s.ux && s.uy) html += `<polygon points="${sx},${sy} ${sx-8},${sy+14} ${sx+8},${sy+14}" fill="none" stroke="#94a3b8" stroke-width="1.6"/>`;
+    else html += `<circle cx="${sx}" cy="${sy+7}" r="5.5" fill="none" stroke="#94a3b8" stroke-width="1.6"/>`;
+  });
+  ds.nodes.forEach((p, i) => {
+    const d = ds.disps[i];
+    html += `<circle cx="${tx(p[0]+dScale*d[0])}" cy="${ty(p[1]+dScale*d[1])}" r="3.8" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.5"/>`;
+  });
+
+  const svg = document.getElementById('stage');
+  svg.innerHTML = html;
+  svg.querySelectorAll('[data-eidx]').forEach(el => {
+    el.addEventListener('mouseenter', () => {
+      const idx = +el.dataset.eidx, e = ds.elements[idx];
+      const maxEM = Math.max(...e.momentPts.map(Math.abs));
+      const maxEV = Math.max(...e.shearPts.map(Math.abs));
+      document.getElementById('inspector').textContent =
+        `Element #${idx} (${e.i}→${e.j})  |  Axial N = ${fmt(e.axial)} N (${e.axial>=0?'Tension':'Compression'})  |  σ_axial = ${fmt(e.axialStress)} Pa  |  Max |M| = ${fmt(maxEM)} N·m  |  Max |V| = ${fmt(maxEV)} N`;
+    });
+  });
+}
+
+function renderBuckling() {
+  const ds = DATA.buckling[state.buckIdx];
+  const mode = ds.modes[state.buckMode] || ds.modes[0];
+  document.getElementById('vpTitle').textContent = `${ds.name} — Mode ${state.buckMode+1}`;
+  document.getElementById('vpSubtitle').textContent = `Lanczos Generalized Eigenproblem Kφ = λ(-Kg)φ`;
+  const W = 920, H = 520;
+  let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+  ds.nodes.forEach(([x,y]) => { minX=Math.min(minX,x); maxX=Math.max(maxX,x); minY=Math.min(minY,y); maxY=Math.max(maxY,y); });
+  const span = Math.max(maxX-minX, maxY-minY, 1e-6);
+  const amp = 0.16 * span * state.buckPhase;
+  const sc = Math.min((W-200)/Math.max(maxX-minX+0.4*span, 0.5*span), (H-120)/Math.max(maxY-minY+0.2*span, 0.5*span));
+  const cx = 0.5*(minX+maxX), cy = 0.5*(minY+maxY);
+  const tx = x => W/2 + (x-cx)*sc, ty = y => H/2 - (y-cy)*sc;
+
+  let html = '';
+  ds.elements.forEach(([i,j]) => {
+    const a = ds.nodes[i], b = ds.nodes[j];
+    html += `<line x1="${tx(a[0])}" y1="${ty(a[1])}" x2="${tx(b[0])}" y2="${ty(b[1])}" stroke="#475569" stroke-width="2" stroke-dasharray="6,4"/>`;
+  });
+  ds.elements.forEach(([i,j]) => {
+    const a = ds.nodes[i], b = ds.nodes[j], da = mode.disps[i], db = mode.disps[j];
+    html += `<line x1="${tx(a[0]+amp*da[0])}" y1="${ty(a[1]+amp*da[1])}" x2="${tx(b[0]+amp*db[0])}" y2="${ty(b[1]+amp*db[1])}" stroke="#f43f5e" stroke-width="4" stroke-linecap="round"/>`;
+  });
+  ds.nodes.forEach((p, i) => {
+    const d = mode.disps[i];
+    html += `<circle cx="${tx(p[0]+amp*d[0])}" cy="${ty(p[1]+amp*d[1])}" r="4" fill="#0f172a" stroke="#fda4af" stroke-width="1.6"/>`;
+  });
+  document.getElementById('stage').innerHTML = html;
+  document.getElementById('inspector').textContent =
+    `Mode ${state.buckMode+1}: Critical load factor λ = ${fmt(mode.factor, 6)}` +
+    (ds.exactFirst > 0 && state.buckMode === 0 ? `  |  Euler analytical π²EI/L² = ${fmt(ds.exactFirst, 6)}` : '');
+}
+
+function renderContinuum() {
+  const ds = DATA.continuum[state.contIdx];
+  document.getElementById('vpTitle').textContent = ds.name;
+  document.getElementById('vpSubtitle').textContent = `Q4 2×2 Gauss Quadrature • ${ds.formulation}`;
+  const W = 920, H = 520;
+  let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+  ds.nodes.forEach(([x,y]) => { minX=Math.min(minX,x); maxX=Math.max(maxX,x); minY=Math.min(minY,y); maxY=Math.max(maxY,y); });
+  const span = Math.max(maxX-minX, maxY-minY, 1e-6);
+  const autoScale = ds.maxDisp > 1e-15 ? (0.07 * span / ds.maxDisp) : 1;
+  const dScale = autoScale * state.contScale;
+  const sc = Math.min((W-200)/Math.max(maxX-minX,1e-6), (H-120)/Math.max(maxY-minY,1e-6));
+  const cx = 0.5*(minX+maxX), cy = 0.5*(minY+maxY);
+  const tx = x => (W-70)/2 + (x-cx)*sc, ty = y => H/2 - (y-cy)*sc;
+
+  const maxVM = ds.maxVM || 1;
+  let html = '';
+  const stroke = state.contMesh ? 'stroke="#0f172a" stroke-width="0.6" stroke-opacity="0.55"' : 'stroke="none"';
+  ds.quads.forEach((q, qi) => {
+    const pts = q.map(nid => {
+      const p = ds.nodes[nid], d = ds.disps[nid];
+      return `${tx(p[0]+dScale*d[0]).toFixed(1)},${ty(p[1]+dScale*d[1]).toFixed(1)}`;
+    }).join(' ');
+    const col = mapColor(ds.elemVM[qi] / maxVM, state.contMap);
+    html += `<polygon data-qidx="${qi}" points="${pts}" fill="${col}" ${stroke}/>`;
+  });
+
+  const cbX = W - 82, cbY = 70, cbW = 18, cbH = H - 140;
+  for (let i = 0; i < 28; i++) {
+    const t = 1 - i/27;
+    html += `<rect x="${cbX}" y="${cbY + i*cbH/28}" width="${cbW}" height="${cbH/28+0.8}" fill="${mapColor(t, state.contMap)}"/>`;
+  }
+  html += `<rect x="${cbX}" y="${cbY}" width="${cbW}" height="${cbH}" fill="none" stroke="#64748b"/>`;
+  html += `<text x="${cbX+24}" y="${cbY+10}" fill="#cbd5e1" font-size="11" font-family="monospace">${fmt(maxVM,3)}</text>`;
+  html += `<text x="${cbX+24}" y="${cbY+cbH/2+4}" fill="#cbd5e1" font-size="11" font-family="monospace">${fmt(maxVM/2,3)}</text>`;
+  html += `<text x="${cbX+24}" y="${cbY+cbH}" fill="#cbd5e1" font-size="11" font-family="monospace">0</text>`;
+  html += `<text x="${cbX-6}" y="${cbY-10}" fill="#94a3b8" font-size="10.5">σ_vM (Pa)</text>`;
+
+  const svg = document.getElementById('stage');
+  svg.innerHTML = html;
+  svg.querySelectorAll('[data-qidx]').forEach(el => {
+    el.addEventListener('mouseenter', () => {
+      const qi = +el.dataset.qidx;
+      document.getElementById('inspector').textContent =
+        `Quad #${qi}  |  σ_vM = ${fmt(ds.elemVM[qi])} Pa  |  σ_xx = ${fmt(ds.elemSxx[qi])} Pa  |  σ_yy = ${fmt(ds.elemSyy[qi])} Pa  |  τ_xy = ${fmt(ds.elemTxy[qi])} Pa`;
+    });
+  });
+}
+
+function renderTopOpt() {
+  const ds = DATA.topopt[state.topIdx];
+  const snap = ds.snapshots[state.topSnap] || ds.snapshots[ds.snapshots.length-1];
+  document.getElementById('vpTitle').textContent = ds.name;
+  document.getElementById('vpSubtitle').textContent = `SIMP OC + Sensitivity Filter • Iter ${snap.iter}`;
+  const W = 920, H = 520;
+  const cols = ds.mirrorLeft ? ds.nelx * 2 : ds.nelx;
+  const rows = ds.nely;
+  const cell = Math.min((W-100)/cols, (H-80)/rows);
+  const ox = 0.5*(W - cols*cell), oy = 0.5*(H - rows*cell);
+
+  let html = `<rect x="${ox}" y="${oy}" width="${cols*cell}" height="${rows*cell}" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>`;
+  const addCell = (gx, gy, rho) => {
+    if (rho < 0.04) return;
+    html += `<rect x="${(ox+gx*cell).toFixed(2)}" y="${(oy+(rows-1-gy)*cell).toFixed(2)}" width="${(cell+0.3).toFixed(2)}" height="${(cell+0.3).toFixed(2)}" fill="${topColor(rho)}"/>`;
+  };
+  for (let ex = 0; ex < ds.nelx; ex++) {
+    for (let ey = 0; ey < ds.nely; ey++) {
+      const rho = snap.densities[ex*ds.nely + ey] / 255;
+      if (ds.mirrorLeft) {
+        addCell(ds.nelx + ex, ey, rho);
+        addCell(ds.nelx - 1 - ex, ey, rho);
+      } else {
+        addCell(ex, ey, rho);
+      }
+    }
+  }
+  document.getElementById('stage').innerHTML = html;
+
+  const cSvg = document.getElementById('chart');
+  const hist = ds.history;
+  const cMax = Math.max(...hist.map(r => r.compliance));
+  const cMin = Math.min(...hist.map(r => r.compliance)) * 0.9;
+  const cw = 920, ch = 150, px = 65, py = 24;
+  const cxOf = i => px + (i / Math.max(hist.length-1, 1)) * (cw - px - 25);
+  const cyOf = v => ch - py - ((v - cMin) / Math.max(cMax - cMin, 1e-9)) * (ch - 2*py);
+  const pts = hist.map((r, i) => `${cxOf(i).toFixed(1)},${cyOf(r.compliance).toFixed(1)}`).join(' ');
+  const curIdx = Math.max(0, hist.findIndex(r => r.iter === snap.iter));
+  const mx = cxOf(curIdx), my = cyOf(hist[curIdx].compliance);
+  cSvg.innerHTML = `
+    <text x="14" y="18" fill="#94a3b8" font-size="11" font-family="monospace">Compliance Convergence c(ρ)</text>
+    <line x1="${px}" y1="${ch-py}" x2="${cw-25}" y2="${ch-py}" stroke="#334155"/>
+    <line x1="${px}" y1="${py}" x2="${px}" y2="${ch-py}" stroke="#334155"/>
+    <polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="2.2"/>
+    <circle cx="${mx}" cy="${my}" r="5" fill="#fbbf24" stroke="#0f172a" stroke-width="1.5"/>
+    <text x="${px-8}" y="${py+6}" text-anchor="end" fill="#94a3b8" font-size="10" font-family="monospace">${fmt(cMax,3)}</text>
+    <text x="${px-8}" y="${ch-py}" text-anchor="end" fill="#94a3b8" font-size="10" font-family="monospace">${fmt(cMin,3)}</text>`;
+
+  document.getElementById('inspector').textContent =
+    `Iteration ${snap.iter}/${hist.length}  |  Compliance c = ${fmt(snap.compliance,5)}  |  Initial c₀ = ${fmt(hist[0].compliance,5)}  |  Reduction = ${((1-snap.compliance/hist[0].compliance)*100).toFixed(1)}%`;
+}
+
+renderControls();
+renderStage();
+</script>
+</body>
+</html>
